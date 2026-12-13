@@ -1,0 +1,38 @@
+[
+  {
+    "trainingMethod": "HR_MAX",
+    "sport": "DEFAULT",
+    "restingHeartRateUsed": 48,
+    "lactateThresholdHeartRateUsed": 172,
+    "maxHeartRateUsed": 190,
+    "zone1Floor": 98,
+    "zone2Floor": 117,
+    "zone3Floor": 136,
+    "zone4Floor": 155,
+    "zone5Floor": 174
+  },
+  {
+    "trainingMethod": "HR_MAX",
+    "sport": "RUNNING",
+    "restingHeartRateUsed": 48,
+    "lactateThresholdHeartRateUsed": 172,
+    "maxHeartRateUsed": 190,
+    "zone1Floor": 98,
+    "zone2Floor": 117,
+    "zone3Floor": 136,
+    "zone4Floor": 155,
+    "zone5Floor": 174
+  },
+  {
+    "trainingMethod": "HR_MAX",
+    "sport": "CYCLING",
+    "restingHeartRateUsed": 48,
+    "lactateThresholdHeartRateUsed": 165,
+    "maxHeartRateUsed": 185,
+    "zone1Floor": 98,
+    "zone2Floor": 117,
+    "zone3Floor": 136,
+    "zone4Floor": 155,
+    "zone5Floor": 174
+  }
+]

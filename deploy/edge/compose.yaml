@@ -1,0 +1,56 @@
+# Edge proxy (Caddy): the only container that publishes 80/443, can serve several apps.
+# Meant to live in its own directory (e.g. /opt/edge); apps join the Docker network "edge"
+# and get one file each under config/sites/. Start: docker compose up -d
+name: edge
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: edge-caddy
+    restart: unless-stopped
+    env_file:
+      - .env   # passes hostnames of further apps through as well
+    environment:
+      # Refuse to start with an empty hostname (Caddy would misread the site block).
+      GARMIN_MCP_HOST: ${GARMIN_MCP_HOST:?set GARMIN_MCP_HOST in .env}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"   # HTTP/3
+    volumes:
+      # Mount the directory, not single files: editors replace files (new inode), which a
+      # single-file bind mount would not see.
+      - ./config:/etc/caddy:ro
+      - caddy-data:/data       # certificates + ACME account - keep!
+      - caddy-config:/config
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  edge:
+    name: edge

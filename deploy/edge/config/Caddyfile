@@ -1,0 +1,20 @@
+# Edge proxy: one file per app in sites/, each with its own hostname.
+# Hostnames can come from .env. After editing files here:
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+# After editing .env (environment of the container) use instead:  docker compose up -d
+#
+# Further app: add sites/<app>.caddy, e.g.
+#   app.example.org {
+#   	reverse_proxy my-app:8080
+#   }
+# The app's container joins the external Docker network "edge" under a unique name/alias.
+#
+# Access logs stay off (Caddy default): request paths and client IPs are not logged.
+
+# Optional: with an e-mail address Caddy also uses ZeroSSL when Let's Encrypt refuses a
+# certificate (e.g. rate limit on a provider's shared domain). Must stay the first block.
+#{
+#	email admin@example.org
+#}
+
+import sites/*.caddy

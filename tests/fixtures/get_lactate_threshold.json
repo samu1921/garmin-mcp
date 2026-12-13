@@ -1,0 +1,10 @@
+{
+  "speed_and_heart_rate": {
+    "calendarDate": "2026-11-20",
+    "speed": 0.3333,
+    "heartRate": 172
+  },
+  "power": {
+    "functionalThresholdPower": 290
+  }
+}

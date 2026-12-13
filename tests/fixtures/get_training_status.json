@@ -1,0 +1,38 @@
+{
+  "mostRecentVO2Max": {
+    "generic": {
+      "calendarDate": "2026-12-09",
+      "vo2MaxPreciseValue": 52.4,
+      "vo2MaxValue": 52.0
+    }
+  },
+  "mostRecentTrainingStatus": {
+    "latestTrainingStatusData": {
+      "3400000001": {
+        "calendarDate": "2026-12-10",
+        "trainingStatus": 7,
+        "trainingStatusFeedbackPhrase": "PRODUCTIVE_1",
+        "primaryTrainingDevice": true,
+        "acuteTrainingLoadDTO": {
+          "dailyTrainingLoadAcute": 612,
+          "dailyTrainingLoadChronic": 540,
+          "acwrPercent": 61,
+          "acwrStatus": "OPTIMAL",
+          "dailyAcuteChronicWorkloadRatio": 1.1
+        }
+      }
+    }
+  },
+  "mostRecentTrainingLoadBalance": {
+    "metricsTrainingLoadBalanceDTOMap": {
+      "3400000001": {
+        "calendarDate": "2026-12-10",
+        "monthlyLoadAerobicLow": 620.0,
+        "monthlyLoadAerobicHigh": 710.0,
+        "monthlyLoadAnaerobic": 140.0,
+        "trainingBalanceFeedbackPhrase": "BALANCED",
+        "primaryTrainingDevice": true
+      }
+    }
+  }
+}

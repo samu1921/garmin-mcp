@@ -1,0 +1,66 @@
+[
+  {
+    "typeId": 1,
+    "activityId": 2026091401,
+    "activityName": "1 km PR",
+    "activityType": "running",
+    "value": 238.0,
+    "prStartTimeGmtFormatted": "2026-09-14T07:30:00.0"
+  },
+  {
+    "typeId": 2,
+    "activityId": 2026091402,
+    "activityName": "Mile PR",
+    "activityType": "running",
+    "value": 391.0,
+    "prStartTimeGmtFormatted": "2026-09-15T07:30:00.0"
+  },
+  {
+    "typeId": 3,
+    "activityId": 2026091403,
+    "activityName": "5K Race",
+    "activityType": "running",
+    "value": 1290.0,
+    "prStartTimeGmtFormatted": "2026-09-16T07:30:00.0"
+  },
+  {
+    "typeId": 4,
+    "activityId": 2026091404,
+    "activityName": "10K Race",
+    "activityType": "running",
+    "value": 2701.0,
+    "prStartTimeGmtFormatted": "2026-09-17T07:30:00.0"
+  },
+  {
+    "typeId": 5,
+    "activityId": 2026091405,
+    "activityName": "Half Marathon",
+    "activityType": "running",
+    "value": 6010.0,
+    "prStartTimeGmtFormatted": "2026-09-18T07:30:00.0"
+  },
+  {
+    "typeId": 6,
+    "activityId": 2026091406,
+    "activityName": "Marathon",
+    "activityType": "running",
+    "value": 12800.0,
+    "prStartTimeGmtFormatted": "2026-09-19T07:30:00.0"
+  },
+  {
+    "typeId": 7,
+    "activityId": 2026091407,
+    "activityName": "Long Run",
+    "activityType": "running",
+    "value": 32100.0,
+    "prStartTimeGmtFormatted": "2026-09-20T07:30:00.0"
+  },
+  {
+    "typeId": 12,
+    "activityId": 2026091408,
+    "activityName": "Step Day",
+    "activityType": "walking",
+    "value": 31250.0,
+    "prStartTimeGmtFormatted": "2026-09-21T07:30:00.0"
+  }
+]

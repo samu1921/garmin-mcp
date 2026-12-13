@@ -1,0 +1,50 @@
+# garmin-mcp - start from the repo root (e.g. /opt/garmin-mcp):  docker compose up -d --build
+# Reachable only through a reverse proxy on the Docker network "edge" (see deploy/edge/).
+name: garmin-mcp
+
+services:
+  garmin-mcp:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: garmin-mcp:latest
+    container_name: garmin-mcp
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      GARMIN_TOKEN_DIR: /data/tokens
+      CACHE_DB_PATH: /data/cache/garmin-cache.sqlite3
+    # Runs as the Linux user that owns this installation (APP_UID/APP_GID in .env, e.g. the
+    # system user "garminmcp"), so data/ simply belongs to that user.
+    user: "${APP_UID:-10001}:${APP_GID:-10001}"
+    volumes:
+      - ./data/tokens:/data/tokens   # writable: the Garmin lib writes refreshed tokens back
+      - ./data/cache:/data/cache
+    # No published port - only the reverse proxy reaches it via the "edge" network.
+    expose:
+      - "8000"
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Healthcheck comes from the image (HEALTHCHECK in deploy/Dockerfile)
+
+networks:
+  edge:
+    external: true
+    name: edge   # created by deploy/edge/compose.yaml, or: docker network create edge

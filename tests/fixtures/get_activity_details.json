@@ -1,0 +1,93 @@
+{
+  "activityId": 2026121001,
+  "measurementCount": 6,
+  "metricsCount": 3,
+  "metricDescriptors": [
+    {
+      "metricsIndex": 0,
+      "key": "sumElapsedDuration",
+      "unit": {
+        "id": 5,
+        "key": "second",
+        "factor": 1000.0
+      }
+    },
+    {
+      "metricsIndex": 1,
+      "key": "directHeartRate",
+      "unit": {
+        "id": 100,
+        "key": "bpm",
+        "factor": 1.0
+      }
+    },
+    {
+      "metricsIndex": 2,
+      "key": "directSpeed",
+      "unit": {
+        "id": 10,
+        "key": "mps",
+        "factor": 1.0
+      }
+    },
+    {
+      "metricsIndex": 3,
+      "key": "directDoubleCadence",
+      "unit": {
+        "id": 120,
+        "key": "stepsPerMinute",
+        "factor": 1.0
+      }
+    },
+    {
+      "metricsIndex": 4,
+      "key": "directElevation",
+      "unit": {
+        "id": 2,
+        "key": "meter",
+        "factor": 100.0
+      }
+    },
+    {
+      "metricsIndex": 5,
+      "key": "sumDistance",
+      "unit": {
+        "id": 2,
+        "key": "meter",
+        "factor": 100.0
+      }
+    }
+  ],
+  "activityDetailMetrics": [
+    {
+      "metrics": [
+        0.0,
+        98.0,
+        0.0,
+        0.0,
+        45.2,
+        0.0
+      ]
+    },
+    {
+      "metrics": [
+        1.0,
+        99.0,
+        2.1,
+        160.0,
+        45.2,
+        2.1
+      ]
+    },
+    {
+      "metrics": [
+        2.0,
+        101.0,
+        2.9,
+        168.0,
+        45.3,
+        5.0
+      ]
+    }
+  ]
+}

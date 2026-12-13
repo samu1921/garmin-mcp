@@ -1,0 +1,14 @@
+{
+  "id": 1234567,
+  "userData": {
+    "gender": "MALE",
+    "weight": 72500.0,
+    "height": 180.0,
+    "vo2MaxRunning": 52.0,
+    "vo2MaxCycling": 48.0,
+    "lactateThresholdHeartRate": 172,
+    "lactateThresholdSpeed": 0.3333,
+    "measurementSystem": "metric",
+    "birthDate": "1990-01-01"
+  }
+}

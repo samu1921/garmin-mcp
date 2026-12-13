@@ -1,0 +1,18 @@
+# garmin-mcp (container "garmin-mcp" on the "edge" network, see /opt/garmin-mcp/compose.yaml)
+# Only /mcp and /health are exposed; the bearer token is checked by the app itself.
+{$GARMIN_MCP_HOST} {
+	@garmin_mcp path /mcp /mcp/* /health
+	handle @garmin_mcp {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy garmin-mcp:8000 {
+			# Streamable HTTP / SSE: never buffer
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

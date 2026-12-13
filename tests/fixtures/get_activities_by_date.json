@@ -1,0 +1,60 @@
+[
+  {
+    "activityId": 2026121001,
+    "activityName": "Easy Run",
+    "startTimeLocal": "2026-12-10 07:12:33",
+    "startTimeGMT": "2026-12-10 06:12:33",
+    "activityType": {
+      "typeId": 1,
+      "typeKey": "running",
+      "parentTypeId": 17
+    },
+    "distance": 10012.3,
+    "duration": 3120.5,
+    "movingDuration": 3101.0,
+    "elapsedDuration": 3150.2,
+    "averageSpeed": 3.21,
+    "maxSpeed": 4.4,
+    "averageHR": 146.0,
+    "maxHR": 171.0,
+    "averageRunningCadenceInStepsPerMinute": 172.4,
+    "maxRunningCadenceInStepsPerMinute": 186.0,
+    "elevationGain": 54.0,
+    "elevationLoss": 52.0,
+    "calories": 690.0,
+    "aerobicTrainingEffect": 3.1,
+    "anaerobicTrainingEffect": 0.8,
+    "activityTrainingLoad": 112.4,
+    "trainingEffectLabel": "AEROBIC_BASE",
+    "vO2MaxValue": 52.0
+  },
+  {
+    "activityId": 2026120902,
+    "activityName": "Morning Ride",
+    "startTimeLocal": "2026-12-09 09:30:00",
+    "startTimeGMT": "2026-12-09 08:30:00",
+    "activityType": {
+      "typeId": 2,
+      "typeKey": "cycling",
+      "parentTypeId": 2
+    },
+    "distance": 32500.0,
+    "duration": 4500.0,
+    "movingDuration": 4400.0,
+    "elapsedDuration": 4600.0,
+    "averageSpeed": 7.2,
+    "maxSpeed": 12.1,
+    "averageHR": 132.0,
+    "maxHR": 158.0,
+    "averageRunningCadenceInStepsPerMinute": null,
+    "maxRunningCadenceInStepsPerMinute": null,
+    "elevationGain": 210.0,
+    "elevationLoss": 205.0,
+    "calories": 820.0,
+    "aerobicTrainingEffect": 2.8,
+    "anaerobicTrainingEffect": 0.2,
+    "activityTrainingLoad": 85.0,
+    "trainingEffectLabel": "AEROBIC_BASE",
+    "vO2MaxValue": null
+  }
+]

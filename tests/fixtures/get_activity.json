@@ -1,0 +1,30 @@
+{
+  "activityId": 2026121001,
+  "activityName": "Easy Run",
+  "activityTypeDTO": {
+    "typeId": 1,
+    "typeKey": "running",
+    "parentTypeId": 17
+  },
+  "summaryDTO": {
+    "startTimeLocal": "2026-12-10T07:12:33.0",
+    "startTimeGMT": "2026-12-10T06:12:33.0",
+    "distance": 10012.3,
+    "duration": 3120.5,
+    "movingDuration": 3101.0,
+    "elapsedDuration": 3150.2,
+    "averageSpeed": 3.21,
+    "maxSpeed": 4.4,
+    "averageHR": 146.0,
+    "maxHR": 171.0,
+    "averageRunCadence": 172.4,
+    "maxRunCadence": 186.0,
+    "elevationGain": 54.0,
+    "elevationLoss": 52.0,
+    "calories": 690.0,
+    "trainingEffect": 3.1,
+    "anaerobicTrainingEffect": 0.8,
+    "activityTrainingLoad": 112.4,
+    "trainingEffectLabel": "AEROBIC_BASE"
+  }
+}

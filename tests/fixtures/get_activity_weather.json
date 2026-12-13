@@ -1,0 +1,15 @@
+{
+  "issueDate": "2026-12-10T06:00:00",
+  "temp": 41,
+  "apparentTemp": 36,
+  "dewPoint": 36,
+  "relativeHumidity": 81,
+  "windDirection": 225,
+  "windDirectionCompassPoint": "sw",
+  "windSpeed": 9,
+  "windGust": 15,
+  "weatherTypeDTO": {
+    "weatherTypePk": 3,
+    "desc": "Cloudy"
+  }
+}

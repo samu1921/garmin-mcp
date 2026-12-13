@@ -1,0 +1,29 @@
+# Secrets und lokale Daten duerfen nie in den Build-Kontext
+.env
+.env.*
+!.env.example
+garmin-tokens/
+data/
+*.sqlite3
+*.sqlite3-*
+garmin_tokens.json
+
+# VCS / Caches / venv
+.git
+.gitignore
+.venv
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+
+# Tests ausser Fixtures (Fake-Modus)
+tests/*
+!tests/fixtures
+
+# Nicht benoetigt im Image (README.md bleibt: pyproject readme)
+deploy/
+CONTRACTS.md
+DECISIONS.md

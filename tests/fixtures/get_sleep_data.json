@@ -1,0 +1,23 @@
+{
+  "dailySleepDTO": {
+    "calendarDate": "2026-12-10",
+    "sleepTimeSeconds": 26400,
+    "deepSleepSeconds": 5400,
+    "lightSleepSeconds": 14400,
+    "remSleepSeconds": 6000,
+    "awakeSleepSeconds": 900,
+    "sleepStartTimestampLocal": 1796857800000,
+    "sleepEndTimestampLocal": 1796885400000,
+    "averageRespirationValue": 14.2,
+    "avgSleepStress": 14.0,
+    "sleepScores": {
+      "overall": {
+        "value": 82,
+        "qualifierKey": "GOOD"
+      }
+    }
+  },
+  "avgOvernightHrv": 61.0,
+  "restingHeartRate": 47,
+  "hrvStatus": "BALANCED"
+}

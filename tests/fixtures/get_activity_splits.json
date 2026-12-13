@@ -1,0 +1,18 @@
+{
+  "activityId": 2026121001,
+  "lapDTOs": [
+    {
+      "lapIndex": 1,
+      "startTimeGMT": "2026-12-10T06:12:33.0",
+      "distance": 1000.0,
+      "duration": 311.2,
+      "movingDuration": 310.0,
+      "averageSpeed": 3.21,
+      "averageHR": 140.0,
+      "maxHR": 150.0,
+      "averageRunCadence": 171.0,
+      "elevationGain": 5.0,
+      "elevationLoss": 4.0
+    }
+  ]
+}
