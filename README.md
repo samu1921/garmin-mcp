@@ -296,7 +296,10 @@ Alle Befehle als `garminmcp` in `/opt/garmin-mcp` (`sudo -iu garminmcp`, `cd /op
   60 s lang (Schutz des Kontos); ein Neustart hebt das sofort auf.
 - **Cache:** `data/cache/garmin-cache.sqlite3`. Leeren:
   `docker compose stop garmin-mcp && rm data/cache/garmin-cache.sqlite3* && docker compose start garmin-mcp`.
-- **Update:** `git pull && docker compose up -d --build`
+- **Update:** Release per Tag (`v0.2.0`, Version in `pyproject.toml` vorher anheben). Der Workflow
+  pusht das Image nach GHCR, der Server holt `:latest` automatisch (Timer `app-autodeploy`).
+  Manuell: `docker compose pull && docker compose up -d`. Ohne `APP_IMAGE` lokal bauen:
+  `git pull && docker compose up -d --build`.
 - **Mitgelieferter Caddy** (als `edge` in `/opt/edge`): nach Änderungen an `config/`
   `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`, nach Änderungen an
   `.env` stattdessen `docker compose up -d`. Caddy-Image etwa monatlich aktualisieren:

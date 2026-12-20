@@ -1,4 +1,5 @@
-# garmin-mcp - start from the repo root (e.g. /opt/garmin-mcp):  docker compose up -d --build
+# garmin-mcp - start from the repo root (e.g. /opt/garmin-mcp):  docker compose up -d
+# APP_IMAGE in .env selects the image (ghcr.io/samu1921/garmin-mcp:latest); without it: build locally with --build.
 # Reachable only through a reverse proxy on the Docker network "edge" (see deploy/edge/).
 name: garmin-mcp
 
@@ -7,7 +8,7 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
-    image: garmin-mcp:latest
+    image: ${APP_IMAGE:-garmin-mcp:latest}
     container_name: garmin-mcp
     restart: unless-stopped
     env_file:
