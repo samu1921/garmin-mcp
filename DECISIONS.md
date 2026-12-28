@@ -169,13 +169,10 @@ the server (inherent to env-based config).
 - **Zone 5 is usually refused**: targets are capped at lactate threshold + 5 and zone 5 ends at max
   heart rate.
 - **Distance steps without a pace target** are estimated at 6:30/km for the duration check.
-
 - **Pace targets: faster value first** (m/s), as in a workout captured from Garmin Connect
   (`tests/fixtures/workout_reference_pace.json`). The docstring of the lib says the opposite.
 
-Open points:
-1. Checked against that workout: step types warmup/interval/cooldown, distance, no target, pace.
-   Not yet checked: heart-rate targets, time, recovery and repeat groups (`docs/workouts.md`).
-2. Whether deleting a workout also removes its calendar entries is not verified (the fake source
-   and the tool description assume it does).
-3. The calendar response format is not verified against a real account.
+Verified live (account and watch): create, schedule, duplicate check, calendar format, heart-rate
+ranges, time steps, recovery and repeat groups; deleting a workout also removes its calendar entry.
+
+Open point: `hr_zone` targets and `rest` steps follow the lib's type ids but were not tested live.

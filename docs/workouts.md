@@ -1,11 +1,12 @@
 # Lauf-Workouts anlegen und einplanen
 
-> **Status: Das Format ist erst teilweise gegen ein echtes Workout geprüft.**
-> Bestätigt sind Aufwärmen, Intervall, Auslaufen, Distanz und Pace-Ziel
-> (`tests/fixtures/workout_reference_pace.json`). **Noch offen** sind Pulsziele, Zeitdauer, Pause
-> und Wiederholungen, sie folgen den Typ-IDs von `garminconnect` 0.3.22. Der Contract-Test in
-> `tests/test_workouts.py` wird übersprungen, bis `tests/fixtures/workout_reference.json`
-> vorhanden ist. Vor unbeaufsichtigter Nutzung: Referenz erfassen und Live-Test durchführen.
+> **Status: mit Garmin Connect und einer Forerunner geprüft (Dezember 2026).**
+> Anlegen, Einplanen, Anzeige in App und Uhr, Duplikatschutz und Löschen samt Kalendereintrag
+> funktionieren. Ein aus Garmin Connect ausgelesenes Workout mit Distanz und Pace-Ziel
+> (`tests/fixtures/workout_reference_pace.json`) sichert das Format in den Tests ab. Der
+> Vergleich für Pulsziele und Wiederholungen wird übersprungen, solange
+> `tests/fixtures/workout_reference.json` fehlt. Nicht live geprüft sind `hr_zone` und `rest`,
+> sie folgen den Typ-IDs von `garminconnect` 0.3.22.
 
 Code: `garmin_mcp/workouts.py` (Schema, Payload, Prüfungen), `garmin_mcp/tools.py` (Tools).
 Die Schreib-Tools gibt es nur mit `GARMIN_WRITE_ENABLED=true`.
@@ -139,22 +140,24 @@ Payload.
 
 ## Referenz erfassen
 
-1. In der Garmin-Connect-App ein Lauf-Workout anlegen: Aufwärmen, 3× (Intervall + Pause),
-   Auslaufen, **Herzfrequenz als Ziel**.
+Für den Vergleichstest mit Pulszielen, und erneut, falls Garmin das Format ändert.
+
+1. Ein Lauf-Workout anlegen (in Garmin Connect oder mit `create_running_workout`): Aufwärmen,
+   3× (Intervall + Pause), Auslaufen, **Herzfrequenz als Ziel**, Schritte nach Zeit oder Distanz.
 2. Lokal ein Token erzeugen, falls noch keines da ist (README, Abschnitt 3):
    `uv run python scripts/garmin_login.py --token-dir ./garmin-tokens`
 3. Workouts auflisten und die ID des Testworkouts ablesen:
    `uv run python scripts/capture_workout.py --token-dir ./garmin-tokens`
 4. Speichern:
    `uv run python scripts/capture_workout.py --token-dir ./garmin-tokens --id <ID>`
-5. `uv run pytest` ausführen. Der Contract-Test läuft jetzt mit. Schlägt er fehl, muss der Builder
+5. `uv run pytest` ausführen. Schlägt der Contract-Test fehl, muss der Builder
    an das Referenzformat angepasst werden.
 
 Das Script liest nur und speichert ausschließlich die Felder, die das Workout beschreiben (keine
 Konto-Daten, IDs oder Zeitstempel; der Name wird zu `Reference`). Die Pulsziele stehen aber in der
 Datei: Da das Repo öffentlich ist, im Testworkout **erfundene Werte** verwenden.
 
-## Live-Test vor unbeaufsichtigter Nutzung
+## Checkliste für einen Live-Test
 
 - [ ] `create_running_workout` mit `dry_run: true`: Payload und Zusammenfassung plausibel
 - [ ] Workout anlegen (`dry_run: false`)
@@ -163,4 +166,4 @@ Datei: Da das Repo öffentlich ist, im Testworkout **erfundene Werte** verwenden
 - [ ] `list_planned_workouts` zeigt den Eintrag mit `created_by_claude: true`
 - [ ] Dasselbe nochmal einplanen: Antwort `already_scheduled: true`
 - [ ] `delete_workout`
-- [ ] Prüfen, ob der Kalendereintrag mit verschwindet (**noch nicht verifiziert**)
+- [ ] Prüfen, ob der Kalendereintrag mit verschwindet

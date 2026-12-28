@@ -270,7 +270,7 @@ weather endpoint **°F**, `*TimestampLocal`/`*TimestampGMT` in sleep = epoch **m
 // get_workouts -> list of (steps not included)
 {"workoutId": 1001, "workoutName": "…"}
 // get_workout_by_id: workout payload as in docs/workouts.md
-// get_scheduled_workouts (not yet compared with a real account)
+// get_scheduled_workouts
 {"calendarItems": [{"id": 5001, "itemType": "workout", "workoutId": 1001,
   "title": "…", "date": "2026-12-10"}]}
 ```
