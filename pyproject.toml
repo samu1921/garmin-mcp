@@ -1,7 +1,7 @@
 [project]
 name = "garmin-mcp"
 version = "0.1.1"
-description = "Read-only remote MCP server exposing Garmin Connect training and health data"
+description = "Remote MCP server for Garmin Connect training and health data, with optional running-workout planning"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

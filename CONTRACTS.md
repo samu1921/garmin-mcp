@@ -17,6 +17,7 @@ Rules:
 | Garmin access | `garmin_mcp/garmin/{source,fake,auth}.py`, `scripts/garmin_login.py`, `tests/fixtures/*` |
 | Cache, analytics | `garmin_mcp/cache.py`, `garmin_mcp/analytics.py` |
 | Server, tools | `garmin_mcp/server.py`, `garmin_mcp/tools.py`, `garmin_mcp/formatting.py` |
+| Workouts (schema, payload, guardrails; no I/O) | `garmin_mcp/workouts.py`, `scripts/capture_workout.py`, `docs/workouts.md` |
 | Deployment | `compose.yaml`, `deploy/*`, `.env.example` |
 
 Dependencies are declared in `pyproject.toml` (garminconnect, fastmcp, pydantic-settings, uvicorn;
@@ -36,6 +37,7 @@ SQLite: stdlib `sqlite3` + `asyncio.to_thread`.
 | `LOG_LEVEL` | `log_level: str` | `INFO` | |
 | `HOST` / `PORT` | `host`, `port` | `0.0.0.0` / `8000` | |
 | `MAX_RANGE_DAYS` | `max_range_days: int` | `90` | inclusive day count limit |
+| `GARMIN_WRITE_ENABLED` | `garmin_write_enabled: bool` | `false` | registers the write tools and allows the write methods |
 | `GARMIN_FAKE` | `garmin_fake: bool` | `false` | `1/true` → FakeGarminSource |
 | `GARMIN_FAKE_DIR` | `garmin_fake_dir: Path \| None` | `None` | fixtures dir, default `Path("tests/fixtures")` relative to CWD |
 
@@ -47,7 +49,9 @@ All derive from `GarminMCPError(message: str | None = None)` (`.message` propert
 must not contain secrets/health data):
 `GarminAuthError` (re-login needed), `GarminRateLimitError` (429 after retries),
 `GarminUnavailableError` (network/5xx/unknown lib error), `GarminNotFoundError` (404 / unknown id),
-`InvalidRangeError` (also a `ValueError`; bad dates, ranges, parameters).
+`InvalidRangeError` (also a `ValueError`; bad dates, ranges, parameters),
+`WorkoutRejectedError` (also a `ValueError`; a guardrail refused a workout or write),
+`GarminWriteError` (Garmin refused a write, or its outcome is unknown).
 
 ## 3. Garmin access – `garmin_mcp/garmin/`
 
@@ -73,9 +77,18 @@ async def get_personal_record() -> list[dict]
 async def get_heart_rate_zones() -> list[dict]
 async def get_user_profile() -> dict
 async def get_lactate_threshold() -> dict                          # lib call: get_lactate_threshold(latest=True)
+async def get_workouts() -> list[dict]                             # lib call: get_workouts(0, 100, order_by="CREATED_DATE", order_seq="DESC")
+async def get_workout_by_id(workout_id: int) -> dict
+async def get_scheduled_workouts(year: int, month: int) -> dict    # month 1-12; {"calendarItems": [...]}
+# writes
+async def upload_workout(payload: dict) -> dict                    # {"workoutId": ...}
+async def schedule_workout(workout_id: int, cdate: str) -> dict    # {"workoutScheduleId": ...}
+async def delete_workout(workout_id: int) -> None
 ```
 
-`READ_ONLY_METHODS` (frozenset of exactly these names) is the whitelist.
+`READ_ONLY_METHODS` (frozenset of the getter names) and `WRITE_METHODS` (frozenset of
+`upload_workout`, `schedule_workout`, `delete_workout`) are the whitelist; write methods are only
+allowed with `write_enabled`.
 
 Error mapping (both sources): unknown id / HTTP 404 → `GarminNotFoundError`; auth problems →
 `GarminAuthError`; 429 after retries → `GarminRateLimitError`; everything else from the lib →
@@ -86,7 +99,10 @@ Error mapping (both sources): unknown id / HTTP 404 → `GarminNotFoundError`; a
 ```python
 class LiveGarminSource:  # implements GarminSource
     def __init__(self, token_dir: Path, *, max_concurrency: int = 3, max_retries: int = 3,
-                 backoff_base_s: float = 2.0, client_factory: Callable[[], Any] | None = None) -> None
+                 backoff_base_s: float = 2.0, client_factory: Callable[[], Any] | None = None,
+                 auth_cooldown_s: float = 60.0, rate_limit_cooldown_s: float = 300.0,
+                 clock: Callable[[], float] = time.monotonic, write_enabled: bool = False,
+                 write_interval_s: float = 2.0, max_writes_per_hour: int = 20) -> None
     async def ensure_logged_in(self) -> None   # optional warm-up; lazily called by every method
 ```
 - Loads **only** tokens: `Garmin()` (no email/password) then `.login(tokenstore=str(token_dir))`
@@ -99,9 +115,14 @@ class LiveGarminSource:  # implements GarminSource
   `GarminConnectConnectionError`. Pass `Garmin(retry_attempts=…)` is for 5xx only; 429 fails fast
   in the lib → our own retry with exponential backoff (+ jitter), then `GarminRateLimitError`.
 - Every call goes through one private dispatcher that rejects names not in `READ_ONLY_METHODS`
-  (raise `PermissionError`) and uses `asyncio.to_thread`, guarded by an `asyncio.Semaphore`
+  (or `WRITE_METHODS` with `write_enabled`; raise `PermissionError`) and uses `asyncio.to_thread`, guarded by an `asyncio.Semaphore`
   (`max_concurrency`).
 - `client_factory` lets tests inject a fake lib client (no network in tests).
+- Writes run one at a time, at least `write_interval_s` apart, at most `max_writes_per_hour`
+  (in memory; above it `GarminRateLimitError`). Only 429 is retried. The lib's write methods raise
+  a plain `GarminConnectConnectionError` for HTTP errors, so 401/429 are recognised by status code;
+  other 4xx → `GarminWriteError` ("rejected, nothing changed"), anything else → `GarminWriteError`
+  (outcome unknown).
 
 ### 3.3 `FakeGarminSource` (in `fake.py`)
 
@@ -123,6 +144,9 @@ class FakeGarminSource:  # implements GarminSource
 - `get_activity_details` must contain ≥ 1500 samples for a 45-min run (≈1 s resolution) so
   downsampling is exercised.
 - No network, no randomness beyond date-seeded `random.Random`.
+- Workout methods need no fixtures: library and calendar live in memory, preloaded with one
+  workout of the owner (id 1001, no prefix) scheduled today. Deleting a workout also removes its
+  schedule entries.
 
 ### 3.4 Raw shapes (the fields consumers read – fixtures MUST contain them)
 
@@ -242,6 +266,13 @@ weather endpoint **°F**, `*TimestampLocal`/`*TimestampGMT` in sleep = epoch **m
 {"speed_and_heart_rate": {"calendarDate": "2026-11-20", "speed": 0.3333, "heartRate": 172},
  "power": {"functionalThresholdPower": 290}}
  // Garmin stores lactate threshold speed as m/s ÷ 10 (0.3333 → 3.333 m/s ≈ 5:00 /km).
+
+// get_workouts -> list of (steps not included)
+{"workoutId": 1001, "workoutName": "…"}
+// get_workout_by_id: workout payload as in docs/workouts.md
+// get_scheduled_workouts (not yet compared with a real account)
+{"calendarItems": [{"id": 5001, "itemType": "workout", "workoutId": 1001,
+  "title": "…", "date": "2026-12-10"}]}
 ```
 
 ## 4. Cache – `garmin_mcp/cache.py`
@@ -315,14 +346,18 @@ def hr_zone_distribution(zones_raw: list[dict]) -> list[dict]
 ### 6.1 Wiring
 ```python
 # tools.py
-def build_mcp(source: GarminSource, cache: Cache, settings: Settings) -> FastMCP
+def build_mcp(source: GarminSource, cache: Cache, settings: Settings,
+              today: Callable[[], date] | None = None) -> FastMCP
     # creates FastMCP("garmin-connect", instructions=…, mask_error_details=True),
-    # registers all tools + prompts, a logging middleware, returns it.
+    # registers tools + prompts (each tool wrapped for error mapping and logging), returns it.
+    # The write tools and the write part of the instructions only if settings.garmin_write_enabled;
+    # otherwise the instructions say that nothing can be written.
 # server.py
 def create_app(settings: Settings, source: GarminSource | None = None,
                cache: Cache | None = None) -> Starlette
     # source None → FakeGarminSource(settings.garmin_fake_dir) if settings.garmin_fake
-    #               else LiveGarminSource(settings.garmin_token_dir)
+    #               else LiveGarminSource(settings.garmin_token_dir,
+    #                                     write_enabled=settings.garmin_write_enabled)
     # cache None  → MemoryCache() if settings.garmin_fake else SQLiteCache(settings.cache_db_path)
     # mcp.http_app(path="/mcp", stateless_http=True, transport="http",
     #              middleware=[BearerAuthMiddleware], host_origin_protection=False)
@@ -337,16 +372,21 @@ def main() -> None   # console script `garmin-mcp`; get_settings(), logging setu
 - Tool errors: `GarminMCPError` → `fastmcp.exceptions.ToolError(err.message)`; any other
   exception → generic `ToolError("Internal error while fetching Garmin data.")` (no stack traces
   to client). Logging: one line per tool call `tool=<name> status=<ok|error> error=<ClassName>
-  duration_ms=<n>` – no arguments, no results. Ensure fastmcp/uvicorn loggers don't print tool
+  duration_ms=<n>` – no arguments, no results. Every write attempt is also logged on
+  `garmin_mcp.audit` (always INFO): tool, status, error class, name, duration and step count,
+  date or workout id; no heart rates. Dry runs and rejected requests are not audit entries. Ensure fastmcp/uvicorn loggers don't print tool
   results or tracebacks with data.
-- All tools registered with `annotations={"readOnlyHint": True, "idempotentHint": True,
-  "openWorldHint": True}` and a precise description (Claude selects tools by description:
+- Read tools are registered with `annotations={"readOnlyHint": True, "idempotentHint": True,
+  "openWorldHint": True}`, write tools with `readOnlyHint: False, destructiveHint: False` (delete:
+  `True`), `idempotentHint: True, openWorldHint: True`; all with a precise description (Claude selects tools by description:
   say what it returns, units, date-range limit).
 - Caching: every source call goes through `cache.get_or_fetch(make_key(method, **params), ttl, fn)`:
   per-day methods → `ttl_for_date(day, today)`; activity-by-id → `lambda v: ttl_for_activity(v, today)`
   (for splits/zones/weather/details use the TTL of the cached `get_activity` result);
   activity list → `ttl_for_date(enddate, today)`; training status/readiness → `TTL_STATUS`
   (historic dates → `TTL_HISTORIC`); profile/zones/lactate/race predictions/PRs → `TTL_PROFILE`.
+- Exception: calendar, workout list and workout detail are never cached. The heart-rate check of
+  `create_running_workout` uses the cached profile/zones.
 - Ranges with per-day endpoints (sleep, hrv, daily summaries) fetch day by day with
   `asyncio.gather` (the live source limits concurrency itself).
 
@@ -379,6 +419,18 @@ or `null` (be consistent: use `null`). No raw Garmin dumps.
 | `get_personal_records` | – | `{"records":[{"record":"5 km","value":"21:30","date","activity_id"}]}` (distance types: value as km string, step types: int) |
 | `get_weekly_summary` | `start_date: str, end_date: str, activity_type: str = "running"` | `{"activity_type","weeks":[…§5 weekly_summary],"totals":{"count","distance_km","duration"}}` |
 | `get_profile_and_zones` | – | `{"max_hr","resting_hr","lactate_threshold":{"hr","pace"},"hr_zones":{"sport","method","zones":[{"zone","from_bpm","to_bpm"}]},"weight_kg","vo2max_running"}` (zones: prefer sport RUNNING, else DEFAULT; zone5 `to_bpm` = max_hr) |
+| `list_planned_workouts` | `start_date: str \| None = None, end_date: str \| None = None` (default today, start + 14 days; future allowed; ≤ `MAX_RANGE_DAYS`) | `{"start_date","end_date","count","workouts":[{"schedule_id","workout_id","date","name","created_by_claude"}]}` |
+
+Only with `GARMIN_WRITE_ENABLED` (schema and guardrails: `docs/workouts.md`):
+
+| Tool | Params | Output |
+|---|---|---|
+| `create_running_workout` | `name: str, steps: list[Step], dry_run: bool = False` | `{"workout_id","already_existed","summary":{"name","estimated_duration","steps":[str]}}`; dry run: `{"dry_run": true,"summary","payload"}` |
+| `schedule_workout` | `workout_id: int, date: str, dry_run: bool = False` | `{"workout_id","name","date","schedule_id","already_scheduled"}`; dry run: `{"dry_run": true,"summary":{"workout_id","name","date"},"payload":{"date"}}` (an already planned one is reported as such) |
+| `delete_workout` | `workout_id: int, dry_run: bool = False` | `{"workout_id","name","deleted": true}`; dry run: `{"dry_run": true,"summary":{"workout_id","name"},"payload": null}` |
+
+Schedule and delete read the workout first and refuse names without the `[Claude] ` prefix. An
+unknown calendar format raises `GarminUnavailableError`. One lock serialises check-then-write.
 
 ### 6.4 Prompts (in tools.py)
 - `weekly_analysis(week_start: str | None = None)` – analyse one week (activities, load, sleep,
@@ -396,7 +448,10 @@ The prompt texts are in German and name the tools to call.
   (lib writes `DIR/garmin_tokens.json`, mode 0600, dir 0700). Prints only the path + success,
   never tokens. Exits non-zero with a clear message on failure. Can also be run without the
   repo: only needs `garminconnect`.
-- `scripts/smoke_test.py`: calls every tool over HTTP + checks 401.
+- `scripts/smoke_test.py`: calls the tools over HTTP + checks 401. If the write tools are
+  registered, only `create_running_workout` is called, with `dry_run`.
+- `scripts/capture_workout.py`: `--token-dir DIR [--id ID]`. Read-only; without `--id` lists
+  workouts, with it saves the defining fields to `tests/fixtures/workout_reference.json`.
 
 ## 8. Deployment facts (background: DECISIONS.md)
 - Compose file: `compose.yaml` at the repo root (`docker compose up -d --build`).

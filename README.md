@@ -1,15 +1,16 @@
 # Garmin MCP
 
-Read-only Remote-MCP-Server für **Garmin Connect**: Claude (claude.ai, Mobile-App, Claude Code,
+Remote-MCP-Server für **Garmin Connect**: Claude (claude.ai, Mobile-App, Claude Code,
 Claude Desktop) kann damit deine Trainings- und Gesundheitsdaten abfragen und analysieren.
-Nichts davon schreibt zu Garmin zurück.
+Standardmäßig wird nur gelesen. Auf Wunsch kann Claude außerdem Lauf-Workouts anlegen und im
+Garmin-Kalender einplanen (`GARMIN_WRITE_ENABLED=true`).
 
 > **Platzhalter:** `garmin-mcp.example.org` steht in dieser Anleitung für den Hostnamen deines
 > Servers. Bitte überall ersetzen.
 
 ## 1. Was ist das?
 
-### Tools (alle read-only)
+### Tools
 
 | Tool | Zweck |
 |---|---|
@@ -26,6 +27,19 @@ Nichts davon schreibt zu Garmin zurück.
 | `get_personal_records` | Persönliche Bestleistungen |
 | `get_weekly_summary` | Wochenumfänge (Distanz, Dauer, Pace, HF, Load) über einen Zeitraum |
 | `get_profile_and_zones` | Max-/Ruhepuls, Laktatschwelle, HF-Zonen, Gewicht, VO2max |
+| `list_planned_workouts` | Im Kalender eingeplante Workouts (Standard: heute + 14 Tage) |
+
+Nur mit `GARMIN_WRITE_ENABLED=true`:
+
+| Tool | Zweck |
+|---|---|
+| `create_running_workout` | Strukturiertes Lauf-Workout anlegen, liefert die `workout_id` |
+| `schedule_workout` | Ein `[Claude]`-Workout an einem Tag einplanen (kommt per Sync auf die Uhr) |
+| `delete_workout` | Ein `[Claude]`-Workout löschen |
+
+Alle drei haben `dry_run` (nur prüfen, nichts ändern). Schema, Leitplanken und Prüfstand:
+[docs/workouts.md](docs/workouts.md). **Das Workout-Format ist noch nicht gegen ein echtes
+Workout geprüft**, vor unbeaufsichtigter Nutzung den dortigen Live-Test durchführen.
 
 Prompts: `weekly_analysis` (Woche auswerten), `recovery_check` (Heute hart/locker/Pause?),
 `form_curve` (Formkurve der letzten Wochen).
@@ -39,7 +53,7 @@ Claude (claude.ai / App / Code)
 Reverse Proxy (mitgelieferter Caddy oder ein vorhandener Proxy, Port 443)
         |  nur /mcp und /health, Docker-Netz "edge"
         v
-garmin-mcp :8000  (Cache: SQLite)  -->  Garmin Connect (nur lesend)
+garmin-mcp :8000  (Cache: SQLite)  -->  Garmin Connect (lesend; Workouts schreiben nur mit Flag)
 ```
 
 ### Sicherheitsmodell
@@ -48,9 +62,16 @@ garmin-mcp :8000  (Cache: SQLite)  -->  Garmin Connect (nur lesend)
   und liefert `{"status":"ok"}`. Tokens in der URL werden nie akzeptiert.
 - **Kein Garmin-Passwort auf dem Server.** Nur ein lokal erzeugtes Token-File
   (`garmin_tokens.json`), das sich selbst erneuert.
-- **Read-only-Whitelist:** der Server ruft ausschließlich lesende Garmin-Methoden auf.
+- **Whitelist:** der Server ruft nur festgelegte lesende Garmin-Methoden auf. Mit
+  `GARMIN_WRITE_ENABLED=true` kommen genau drei schreibende dazu: Workout anlegen, einplanen,
+  löschen.
+- **Leitplanken beim Schreiben:** Einplanen und Löschen nur für Workouts mit dem Präfix
+  `[Claude]`, Grenzen für Dauer, Puls, Datum und Anzahl pro Woche, höchstens 20 Schreibzugriffe
+  pro Stunde (Details: [docs/workouts.md](docs/workouts.md)).
 - Der **Cache enthält Gesundheitsdaten** (SQLite, Dateimodus 0600, Volume `data/cache`).
 - **Logs enthalten keine Gesundheitsdaten**, keine Tokens, keine Tool-Argumente/-Ergebnisse.
+  Ausnahme: Jeder Schreibversuch wird mit Workout-Name, Dauer, Datum bzw. IDs protokolliert, ohne
+  Pulswerte.
 - Container: läuft als eigener System-User (nicht root), read-only Dateisystem, alle Capabilities
   entfernt, kein veröffentlichter Host-Port (nur über den Reverse Proxy erreichbar).
 
@@ -259,6 +280,8 @@ Den Smoke-Test gegen den Server startest du ebenfalls ohne Token in der Kommando
 `MCP_BEARER_TOKEN=$(cat ~/.garmin-mcp-token) uv run python scripts/smoke_test.py --url https://garmin-mcp.example.org/mcp`
 
 Auf claude.ai eingerichtete Konnektoren stehen automatisch auch in der Mobile-App bereit.
+Fehlen nach einem Update oder nach dem Aktivieren der Schreib-Tools neue Tools, den Konnektor in
+claude.ai aktualisieren (ggf. trennen und neu verbinden).
 
 **Beispielfragen:**
 - „Wie sah meine Trainingswoche aus? Nutze weekly_analysis.“
@@ -294,6 +317,9 @@ Alle Befehle als `garminmcp` in `/opt/garmin-mcp` (`sudo -iu garminmcp`, `cd /op
 - **Neu einloggen:** Schritt 3 wiederholen, Datei wie in 4.2 hochladen, dann
   `docker compose restart garmin-mcp`. Nach einem Auth-Fehler blockt der Server Garmin-Aufrufe
   60 s lang (Schutz des Kontos); ein Neustart hebt das sofort auf.
+- **Schreib-Tools aktivieren:** in `.env` `GARMIN_WRITE_ENABLED=true` setzen (Zeile ggf.
+  ergänzen), dann `docker compose up -d`. Ein bloßes `docker compose restart` liest `.env` nicht
+  neu ein. Zum Abschalten auf `false` setzen und ebenso vorgehen.
 - **Cache:** `data/cache/garmin-cache.sqlite3`. Leeren:
   `docker compose stop garmin-mcp && rm data/cache/garmin-cache.sqlite3* && docker compose start garmin-mcp`.
 - **Update:** Release per Tag (`v0.2.0`, Version in `pyproject.toml` vorher anheben). Der Workflow
@@ -314,6 +340,9 @@ Alle Befehle als `garminmcp` in `/opt/garmin-mcp` (`sudo -iu garminmcp`, `cd /op
 |---|---|
 | `401 unauthorized` | Header fehlt, `Bearer `-Präfix vergessen, Token falsch, oder der Proxy entfernt `Authorization`. |
 | Tool meldet „Re-Login nötig“ | Garmin-Token abgelaufen/ungültig → Schritt 3 und den Upload aus 4.2 wiederholen, Container neu starten. |
+| Schreib-Tools fehlen | `GARMIN_WRITE_ENABLED=true` in `.env`, danach `docker compose up -d`; Konnektor in Claude aktualisieren. |
+| „Garmin did not confirm the write“ | Unklar, ob geschrieben wurde. Erst mit `list_planned_workouts` bzw. in Garmin Connect prüfen (ein neu angelegtes, nicht eingeplantes Workout steht nur in der Workout-Liste). |
+| „Write limit of this server reached“ | Höchstens 20 Schreibzugriffe pro Stunde; später erneut versuchen. |
 | 429 / Rate-Limit | Kurz warten; der Cache entlastet bei Wiederholung. Keine riesigen Zeiträume abfragen. |
 | 403 / Cloudflare von Garmin | Rechenzentrums-IP blockiert. Zu Hause erzeugte Tokens funktionieren meist trotzdem; Residential-Proxy/VPN ist nicht Teil dieses Projekts. |
 | Streaming hängt | `flush_interval -1` in `sites/garmin-mcp.caddy` fehlt. |

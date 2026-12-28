@@ -151,3 +151,29 @@ the server (inherent to env-based config).
 - Let's Encrypt limits new certificates per registered domain, which provider hostnames share among
   all customers. Caddy falls back to ZeroSSL only if an e-mail address is configured (optional
   block in the `Caddyfile`).
+
+## Workout writes
+- **Feature flag** (`GARMIN_WRITE_ENABLED`, default off): the server stays read-only unless the
+  owner opts in. Without it the write tools are not registered and the source refuses write methods.
+- **The `[Claude] ` name prefix marks ownership.** It is visible in Garmin Connect, needs no local
+  state and survives restarts and cache deletion. Only such workouts can be deleted.
+- **Only `[Claude]` workouts can be scheduled**, too: the weekly limit and the duplicate check
+  count calendar entries by that prefix, so scheduling others would bypass them.
+- **Writes are never retried except on 429.** After any other error the write may already have been
+  applied. Unlike the getters, the lib's write methods raise plain connection errors for 401/429,
+  so the status code is inspected.
+- **Throttle:** 2 s between writes and 20 per hour, kept in memory (reset on restart), to protect
+  the account on an unofficial API.
+- **The calendar is never cached**: the weekly limit and the duplicate check need current data.
+- **An unknown calendar format fails closed** (error instead of an empty list), for the same reason.
+- **Zone 5 is usually refused**: targets are capped at lactate threshold + 5 and zone 5 ends at max
+  heart rate.
+- **Distance steps without a pace target** are estimated at 6:30/km for the duration check.
+
+Open points:
+1. No reference fixture yet: the payload follows the type ids and models of garminconnect 0.3.22
+   and has not been compared with a workout from a real account (`docs/workouts.md`).
+2. Whether deleting a workout also removes its calendar entries is not verified (the fake source
+   and the tool description assume it does).
+3. The order of the pace target values (slower first, in m/s) is not verified.
+4. The calendar response format is not verified against a real account.
