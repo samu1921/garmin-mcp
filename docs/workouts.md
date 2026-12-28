@@ -1,8 +1,9 @@
 # Lauf-Workouts anlegen und einplanen
 
-> **Status: Das Format ist noch nicht gegen ein echtes Workout geprüft.**
-> Aufbau und IDs stammen aus den Typ-IDs und Modellen von `garminconnect` 0.3.22. Mit einem
-> Workout aus dem Konto des Besitzers wurden sie **noch nicht** verglichen. Der Contract-Test in
+> **Status: Das Format ist erst teilweise gegen ein echtes Workout geprüft.**
+> Bestätigt sind Aufwärmen, Intervall, Auslaufen, Distanz und Pace-Ziel
+> (`tests/fixtures/workout_reference_pace.json`). **Noch offen** sind Pulsziele, Zeitdauer, Pause
+> und Wiederholungen, sie folgen den Typ-IDs von `garminconnect` 0.3.22. Der Contract-Test in
 > `tests/test_workouts.py` wird übersprungen, bis `tests/fixtures/workout_reference.json`
 > vorhanden ist. Vor unbeaufsichtigter Nutzung: Referenz erfassen und Live-Test durchführen.
 
@@ -59,7 +60,8 @@ Das Beispiel zeigt nur den ersten Schritt, die Dauer gilt für das ganze Eingabe
 - **Pulsbereich:** `targetValueOne` (unten) und `targetValueTwo` (oben) in bpm. Bei `hr_max` ist
   die Untergrenze der Beginn von Zone 1.
 - **Pulszone:** nur `zoneNumber`.
-- **Pace:** `targetValueOne` und `targetValueTwo` in m/s, die langsamere Pace zuerst.
+- **Pace:** `targetValueOne` und `targetValueTwo` in m/s, die schnellere Pace zuerst
+  (an einem echten Workout geprüft).
 
 ## IDs
 

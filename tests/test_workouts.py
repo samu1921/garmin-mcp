@@ -120,8 +120,8 @@ def test_distance_and_pace(pace: list[str]) -> None:
     assert s["endConditionValue"] == 5000
     assert s["targetType"]["workoutTargetTypeId"] == 6
     assert s["targetType"]["workoutTargetTypeKey"] == "pace.zone"
-    assert s["targetValueOne"] == pytest.approx(1000 / 320)  # slower first
-    assert s["targetValueTwo"] == pytest.approx(1000 / 300)
+    assert s["targetValueOne"] == pytest.approx(1000 / 300)  # faster first
+    assert s["targetValueTwo"] == pytest.approx(1000 / 320)
     assert payload["estimatedDurationInSecs"] == 5 * 310
 
 
@@ -477,3 +477,30 @@ def test_payload_matches_real_garmin_reference() -> None:
             "workout with scripts/capture_workout.py"
         )
     assert_matches_reference(json.loads(REFERENCE.read_text(encoding="utf-8")))
+
+
+def test_matches_real_pace_workout() -> None:
+    """Workout created in Garmin Connect: 1 km without target, then 1 km at 5:30-6:00."""
+    real = load("workout_reference_pace")["workoutSegments"][0]["workoutSteps"]
+    own = flat_steps(
+        wk.build_payload(
+            "x",
+            parse(
+                [
+                    {"type": "warmup", "distance_km": 1},
+                    {"type": "interval", "distance_km": 1},
+                    {"type": "interval", "distance_km": 1, "pace": ["5:30", "6:00"]},
+                    {"type": "cooldown", "distance_km": 1},
+                ]
+            ),
+        )
+    )
+    for mine, theirs in zip(own, real, strict=True):
+        assert mine["stepType"] == theirs["stepType"]
+        assert mine["targetType"] == theirs["targetType"]
+    for i in (1, 2):
+        theirs = {k: v for k, v in real[i].items() if v is not None}
+        assert own[i].keys() == theirs.keys()
+        for key, value in theirs.items():
+            # Garmin rounds speeds to single precision.
+            assert own[i][key] == (pytest.approx(value) if isinstance(value, float) else value)

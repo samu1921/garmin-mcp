@@ -38,8 +38,8 @@ Nur mit `GARMIN_WRITE_ENABLED=true`:
 | `delete_workout` | Ein `[Claude]`-Workout löschen |
 
 Alle drei haben `dry_run` (nur prüfen, nichts ändern). Schema, Leitplanken und Prüfstand:
-[docs/workouts.md](docs/workouts.md). **Das Workout-Format ist noch nicht gegen ein echtes
-Workout geprüft**, vor unbeaufsichtigter Nutzung den dortigen Live-Test durchführen.
+[docs/workouts.md](docs/workouts.md). **Das Workout-Format ist erst teilweise gegen ein
+echtes Workout geprüft**, vor unbeaufsichtigter Nutzung den dortigen Live-Test durchführen.
 
 Prompts: `weekly_analysis` (Woche auswerten), `recovery_check` (Heute hart/locker/Pause?),
 `form_curve` (Formkurve der letzten Wochen).

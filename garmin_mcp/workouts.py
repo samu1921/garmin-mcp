@@ -254,8 +254,8 @@ def _build_step(step: WorkoutStep, order: int, hr_floor: int) -> dict[str, Any]:
     if step.pace is not None:
         fast, slow = step.pace_s()
         out["targetType"] = _target(TargetType.PACE_ZONE, "pace.zone", 6)
-        out["targetValueOne"] = round(1000 / slow, 7)  # m/s, slower pace first
-        out["targetValueTwo"] = round(1000 / fast, 7)
+        out["targetValueOne"] = round(1000 / fast, 7)  # m/s, faster pace first
+        out["targetValueTwo"] = round(1000 / slow, 7)
     elif step.hr is not None or step.hr_max is not None or step.hr_zone is not None:
         out["targetType"] = _target(TargetType.HEART_RATE_ZONE, "heart.rate.zone", 4)
         if step.hr_zone is not None:

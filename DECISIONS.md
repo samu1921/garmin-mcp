@@ -170,10 +170,12 @@ the server (inherent to env-based config).
   heart rate.
 - **Distance steps without a pace target** are estimated at 6:30/km for the duration check.
 
+- **Pace targets: faster value first** (m/s), as in a workout captured from Garmin Connect
+  (`tests/fixtures/workout_reference_pace.json`). The docstring of the lib says the opposite.
+
 Open points:
-1. No reference fixture yet: the payload follows the type ids and models of garminconnect 0.3.22
-   and has not been compared with a workout from a real account (`docs/workouts.md`).
+1. Checked against that workout: step types warmup/interval/cooldown, distance, no target, pace.
+   Not yet checked: heart-rate targets, time, recovery and repeat groups (`docs/workouts.md`).
 2. Whether deleting a workout also removes its calendar entries is not verified (the fake source
    and the tool description assume it does).
-3. The order of the pace target values (slower first, in m/s) is not verified.
-4. The calendar response format is not verified against a real account.
+3. The calendar response format is not verified against a real account.
