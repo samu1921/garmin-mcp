@@ -48,3 +48,19 @@ class InvalidRangeError(GarminMCPError, ValueError):
     """Invalid date / date range / parameter supplied by the caller."""
 
     default_message = "Invalid date or date range."
+
+
+class WorkoutRejectedError(GarminMCPError, ValueError):
+    """A workout or write request violates a server-side guardrail."""
+
+    default_message = "The workout was rejected."
+
+
+class GarminWriteError(GarminMCPError):
+    """Garmin refused a write, or its outcome is unknown (writes are never repeated blindly)."""
+
+    default_message = (
+        "Garmin did not confirm the write, it may or may not have been applied. Check the "
+        "calendar (list_planned_workouts) or the workout list in Garmin Connect before "
+        "trying again."
+    )
