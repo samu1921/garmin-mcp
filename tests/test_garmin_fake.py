@@ -24,8 +24,13 @@ def test_protocol_conformance(fake: FakeGarminSource, tmp_path: Path) -> None:
     assert isinstance(LiveGarminSource(tmp_path), GarminSource)
 
 
+# The fake keeps the workout library and calendar in memory, so these have no fixture.
+IN_MEMORY_METHODS = {"get_workouts", "get_workout_by_id", "get_scheduled_workouts"}
+
+
 def test_fixture_per_method() -> None:
-    for name in READ_ONLY_METHODS:
+    assert IN_MEMORY_METHODS <= READ_ONLY_METHODS
+    for name in READ_ONLY_METHODS - IN_MEMORY_METHODS:
         assert (FIXTURES / f"{name}.json").is_file(), name
 
 

@@ -41,7 +41,10 @@ EXPECTED_TOOLS = {
     "get_personal_records",
     "get_weekly_summary",
     "get_profile_and_zones",
+    "list_planned_workouts",
 }
+# Only registered with GARMIN_WRITE_ENABLED=true; tested with dry_run, so nothing is written.
+WRITE_TOOLS = {"create_running_workout", "schedule_workout", "delete_workout"}
 EXPECTED_PROMPTS = {"weekly_analysis", "recovery_check", "form_curve"}
 
 _INIT_BODY = json.dumps(
@@ -100,7 +103,11 @@ async def _run_tools(url: str, token: str, chk: Checker) -> None:
 
     async with Client(transport) as client:
         tools = {t.name for t in await client.list_tools()}
-        chk.check(tools == EXPECTED_TOOLS, "tool list", f"{len(tools)} tools")
+        chk.check(
+            tools in (EXPECTED_TOOLS, EXPECTED_TOOLS | WRITE_TOOLS),
+            "tool list",
+            f"{len(tools)} tools",
+        )
         missing = EXPECTED_TOOLS - tools
         if missing:
             chk.check(False, "missing tools", ", ".join(sorted(missing)))
@@ -147,6 +154,12 @@ async def _run_tools(url: str, token: str, chk: Checker) -> None:
         await call("get_weekly_summary", {"start_date": (end - timedelta(days=83)).isoformat(),
                                           "end_date": e})
         await call("get_profile_and_zones", {})
+        await call("list_planned_workouts", {})
+        if WRITE_TOOLS <= tools:
+            steps = [{"type": "interval", "duration_min": 30}]
+            await call(
+                "create_running_workout", {"name": "Smoke Test", "steps": steps, "dry_run": True}
+            )
 
         # Range limit must be enforced with a readable error.
         res = await client.call_tool(

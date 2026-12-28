@@ -95,7 +95,9 @@ def create_app(
         else:
             from garmin_mcp.garmin.source import LiveGarminSource
 
-            source = LiveGarminSource(settings.garmin_token_dir)
+            source = LiveGarminSource(
+                settings.garmin_token_dir, write_enabled=settings.garmin_write_enabled
+            )
     if cache is None:
         from garmin_mcp import cache as cache_mod
 
@@ -174,6 +176,8 @@ def configure_logging(level: str) -> None:
         force=True,
     )
     logging.getLogger("garmin_mcp").setLevel(level)
+    # Writes to Garmin are always logged, whatever LOG_LEVEL says.
+    logging.getLogger("garmin_mcp.audit").setLevel(logging.INFO)
     for name in _QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
     # Filters on handlers apply to records of all child loggers (unlike logger filters).

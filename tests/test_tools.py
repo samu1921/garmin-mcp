@@ -31,6 +31,7 @@ EXPECTED_TOOLS = {
     "get_personal_records",
     "get_weekly_summary",
     "get_profile_and_zones",
+    "list_planned_workouts",
 }
 EXPECTED_PROMPTS = {"weekly_analysis", "recovery_check", "form_curve"}
 

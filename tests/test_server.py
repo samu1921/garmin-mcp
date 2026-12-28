@@ -117,7 +117,7 @@ async def test_full_mcp_round_trip(base_url):
     )
     async with Client(transport) as client:
         tools = await client.list_tools()
-        assert len(tools) == 13
+        assert len(tools) == 14
         result = await client.call_tool("get_daily_summary", {"date": "2026-12-10"})
         assert result.structured_content["steps"] == 11234
         result = await client.call_tool("get_race_predictions", {})

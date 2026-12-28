@@ -329,6 +329,11 @@ class FakeGarminSource:
         self._fixtures: dict[str, Any] = {}
         self._recordings: OrderedDict[int, _Recording] = OrderedDict()
         self._summaries: dict[int, _Recording] = {}  # statistics only, no per-second series
+        # Workout library and calendar, kept in memory. One workout belongs to the owner.
+        self._workouts: dict[int, dict[str, Any]] = {
+            1001: {"workoutId": 1001, "workoutName": "Own Intervals", "workoutSegments": []}
+        }
+        self._schedules: dict[int, tuple[int, str]] = {5001: (1001, self._today.isoformat())}
 
     # -- helpers ---------------------------------------------------------------------
 
@@ -759,3 +764,50 @@ class FakeGarminSource:
 
     async def get_lactate_threshold(self) -> dict[str, Any]:
         return self._fixture("get_lactate_threshold")
+
+    # -- workouts --------------------------------------------------------------------
+
+    def _workout(self, workout_id: int) -> dict[str, Any]:
+        if workout_id not in self._workouts:
+            raise GarminNotFoundError()
+        return self._workouts[workout_id]
+
+    async def get_workouts(self) -> list[dict[str, Any]]:
+        return [
+            {"workoutId": i, "workoutName": w["workoutName"]}
+            for i, w in sorted(self._workouts.items(), reverse=True)
+        ]
+
+    async def get_workout_by_id(self, workout_id: int) -> dict[str, Any]:
+        return copy.deepcopy(self._workout(workout_id))
+
+    async def get_scheduled_workouts(self, year: int, month: int) -> dict[str, Any]:
+        return {
+            "calendarItems": [
+                {
+                    "id": schedule_id,
+                    "itemType": "workout",
+                    "workoutId": workout_id,
+                    "title": self._workouts[workout_id]["workoutName"],
+                    "date": day,
+                }
+                for schedule_id, (workout_id, day) in self._schedules.items()
+                if day.startswith(f"{year:04d}-{month:02d}-")
+            ]
+        }
+
+    async def upload_workout(self, payload: dict[str, Any]) -> dict[str, Any]:
+        workout_id = max(self._workouts, default=1000) + 1
+        self._workouts[workout_id] = {**copy.deepcopy(payload), "workoutId": workout_id}
+        return copy.deepcopy(self._workouts[workout_id])
+
+    async def schedule_workout(self, workout_id: int, cdate: str) -> dict[str, Any]:
+        self._workout(workout_id)
+        schedule_id = max(self._schedules, default=5000) + 1
+        self._schedules[schedule_id] = (workout_id, _parse_day(cdate).isoformat())
+        return {"workoutScheduleId": schedule_id, "calendarDate": cdate}
+
+    async def delete_workout(self, workout_id: int) -> None:
+        self._workout(workout_id)
+        del self._workouts[workout_id]
+        self._schedules = {k: v for k, v in self._schedules.items() if v[0] != workout_id}

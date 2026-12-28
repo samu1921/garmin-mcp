@@ -15,7 +15,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
@@ -24,31 +24,48 @@ from pydantic import Field
 
 from garmin_mcp import cache as cache_mod
 from garmin_mcp import formatting as fmt
+from garmin_mcp import workouts as wk
 from garmin_mcp.cache import Cache, make_key
 from garmin_mcp.config import Settings
 from garmin_mcp.errors import (
     GarminMCPError,
     GarminNotFoundError,
     GarminUnavailableError,
+    GarminWriteError,
     InvalidRangeError,
+    WorkoutRejectedError,
 )
 from garmin_mcp.garmin.source import GarminSource
 
 logger = logging.getLogger("garmin_mcp.tools")
+audit = logging.getLogger("garmin_mcp.audit")
 
 GENERIC_ERROR = "Internal error while fetching Garmin data."
 
-INSTRUCTIONS = (
-    "Read-only access to the owner's Garmin Connect data: running/cycling activities (laps, "
+_INSTRUCTIONS = (
+    "Access to the owner's Garmin Connect data: running/cycling activities (laps, "
     "heart-rate zones, weather, time series), daily summaries, sleep, HRV, body battery, "
     "stress, resting heart rate, training status/readiness, race predictions, personal "
-    "records and heart-rate zones. Nothing can be written or changed. Dates are YYYY-MM-DD "
+    "records, heart-rate zones and planned workouts. Dates are YYYY-MM-DD "
     "in the owner's local timezone; distances are km, paces min/km, durations h:mm:ss. "
     "Start with get_daily_summary / get_training_status for a quick state check, "
-    "list_activities to find activity ids, then get_activity for details."
+    "list_activities to find activity ids, then get_activity for details. "
+)
+_INSTRUCTIONS_READ_ONLY = "Read-only: nothing can be written or changed."
+_INSTRUCTIONS_WRITE = (
+    "Running workouts can be planned: list_planned_workouts, then create_running_workout, then "
+    "schedule_workout with the returned workout_id. Only workouts whose name starts with "
+    f"'{wk.PREFIX}' can be scheduled or deleted. Everything else is read-only."
 )
 
 _READ_ONLY = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": True}
+_WRITE = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": True,
+}
+_DELETE = {**_WRITE, "destructiveHint": True}
 _TYPE_RE = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 
 ToolFn = Callable[..., Awaitable[dict[str, Any]]]
@@ -99,6 +116,7 @@ class _Tools:
         self.cache = cache
         self.settings = settings
         self._today = today or settings.today
+        self._plan_lock = asyncio.Lock()  # check-then-write must not interleave
 
     # -- helpers ---------------------------------------------------------------------------
     def today(self) -> date:
@@ -255,6 +273,188 @@ class _Tools:
         )
         return fmt.normalise_profile_and_zones(zones, profile, lt)
 
+    # -- workouts --------------------------------------------------------------------------
+    async def _planned(self, start: date, end: date) -> list[dict[str, Any]]:
+        """Never cached: the weekly limit and the duplicate check need the current state."""
+        months = [
+            await self.source.get_scheduled_workouts(y, m) for y, m in wk.months_between(start, end)
+        ]
+        return wk.planned_workouts(months, start, end)
+
+    async def _claude_workout(self, workout_id: int) -> str:
+        """Name of the workout; refuses workouts that were not created by Claude."""
+        raw = await self.source.get_workout_by_id(workout_id)
+        name = raw.get("workoutName") if isinstance(raw, dict) else None
+        if not wk.is_claude_name(name):
+            raise WorkoutRejectedError(
+                f"Workout {workout_id} was not created by Claude (no {wk.PREFIX} prefix) and "
+                "must not be scheduled or deleted."
+            )
+        return name
+
+    @staticmethod
+    async def _audited(tool: str, info: str, write: Awaitable[Any]) -> Any:
+        """Log every write attempt: tool, short summary and outcome, but no heart rates."""
+        try:
+            result = await write
+        except BaseException as exc:
+            audit.info("write tool=%s status=error error=%s %s", tool, type(exc).__name__, info)
+            raise
+        audit.info("write tool=%s status=ok %s", tool, info)
+        return result
+
+    async def list_planned_workouts(
+        self, start_date: str | None = None, end_date: str | None = None
+    ) -> dict[str, Any]:
+        start = fmt.optional_date(start_date, "start_date", self.settings, self.today())
+        if end_date:
+            end = fmt.parse_date(end_date, "end_date")
+        else:
+            end = start + timedelta(days=wk.MAX_DAYS_AHEAD)
+        if start > end:
+            raise InvalidRangeError("start_date must not be after end_date.")
+        if (end - start).days + 1 > self.settings.max_range_days:
+            raise InvalidRangeError(
+                f"Range exceeds the maximum of {self.settings.max_range_days} days."
+            )
+        planned = await self._planned(start, end)
+        return {
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "count": len(planned),
+            "workouts": planned,
+        }
+
+    async def create_running_workout(
+        self, name: str, steps: list[Any], dry_run: bool = False
+    ) -> dict[str, Any]:
+        full_name = wk.claude_name(name)
+        floor = wk.check_workout(steps, await self.get_profile_and_zones())
+        payload = wk.build_payload(full_name, steps, floor)
+        summary = wk.summary(full_name, steps)
+        if dry_run:
+            return {"dry_run": True, "summary": summary, "payload": payload}
+        async with self._plan_lock:
+            # Reuse an identical workout, e.g. when an earlier run failed before scheduling it.
+            wanted = wk.structure(payload)
+            for entry in await self.source.get_workouts() or []:
+                if entry.get("workoutName") != full_name:
+                    continue
+                existing = await self.source.get_workout_by_id(entry["workoutId"])
+                if wk.structure(existing) == wanted:
+                    return {
+                        "workout_id": entry["workoutId"],
+                        "already_existed": True,
+                        "summary": summary,
+                    }
+            created = await self._audited(
+                "create_running_workout",
+                f"name={full_name!r} duration={summary['estimated_duration']} steps={len(steps)}",
+                self.source.upload_workout(payload),
+            )
+        workout_id = created.get("workoutId") if isinstance(created, dict) else None
+        if workout_id is None:
+            raise GarminWriteError("Garmin accepted the workout but returned no workout id.")
+        return {"workout_id": workout_id, "already_existed": False, "summary": summary}
+
+    async def schedule_workout(
+        self, workout_id: int, date: str, dry_run: bool = False
+    ) -> dict[str, Any]:
+        day = fmt.parse_date(date, "date")
+        wk.check_schedule_date(day, self.today())
+        async with self._plan_lock:
+            name = await self._claude_workout(workout_id)
+            result = {"workout_id": workout_id, "name": name, "date": day.isoformat()}
+            week = [w for w in await self._planned(*wk.week_bounds(day)) if w["created_by_claude"]]
+            for planned in week:
+                if planned["date"] == day.isoformat() and planned["name"] == name:
+                    return {
+                        **result,
+                        "workout_id": planned["workout_id"],
+                        "schedule_id": planned["schedule_id"],
+                        "already_scheduled": True,
+                    }
+            if len(week) >= wk.MAX_PER_WEEK:
+                raise WorkoutRejectedError(
+                    f"There are already {len(week)} {wk.PREFIX} workouts planned in the week of "
+                    f"{day.isoformat()} (maximum {wk.MAX_PER_WEEK} per calendar week)."
+                )
+            if dry_run:
+                return {"dry_run": True, "summary": result, "payload": {"date": day.isoformat()}}
+            raw = await self._audited(
+                "schedule_workout",
+                f"workout_id={workout_id} name={name!r} date={day.isoformat()}",
+                self.source.schedule_workout(workout_id, day.isoformat()),
+            )
+        schedule_id = raw.get("workoutScheduleId") if isinstance(raw, dict) else None
+        return {**result, "schedule_id": schedule_id, "already_scheduled": False}
+
+    async def delete_workout(self, workout_id: int, dry_run: bool = False) -> dict[str, Any]:
+        async with self._plan_lock:
+            name = await self._claude_workout(workout_id)
+            result = {"workout_id": workout_id, "name": name}
+            if dry_run:
+                return {"dry_run": True, "summary": result, "payload": None}
+            await self._audited(
+                "delete_workout",
+                f"workout_id={workout_id} name={name!r}",
+                self.source.delete_workout(workout_id),
+            )
+        return {**result, "deleted": True}
+
+
+def _register_write_tools(register: Callable[..., Any], t: _Tools) -> None:
+    WorkoutId = Annotated[int, Field(description="Garmin workout id.", ge=1, le=2**53)]
+    DryRun = Annotated[
+        bool, Field(description="Only validate and return the payload, change nothing.")
+    ]
+
+    @register(
+        "create_running_workout",
+        "Create a structured running workout in the Garmin Connect library and return its "
+        "workout_id; plan it with schedule_workout afterwards. Steps run in order. Each step has "
+        "a type (warmup, interval, recovery, rest, cooldown), exactly one of duration_min or "
+        "distance_km, and at most one target: hr [low, high], hr_max, hr_zone (1-5) or pace "
+        "['5:00', '5:20'] per km. {type: 'repeat', times, steps} repeats its steps and cannot be "
+        f"nested. The name gets the prefix {wk.PREFIX}. Rules: total duration "
+        f"{wk.MIN_TOTAL_S // 60}-{wk.MAX_TOTAL_S // 60} min (distance steps are estimated), "
+        f"heart-rate targets from the zone 1 floor up to lactate threshold + {wk.LT_MARGIN_BPM} "
+        "bpm (see get_profile_and_zones). An identical existing workout is reused.",
+        _WRITE,
+    )
+    async def create_running_workout(
+        name: Annotated[
+            str, Field(description=f"Workout name, at most {wk.MAX_NAME_LENGTH} characters.")
+        ],
+        steps: Annotated[list[wk.Step], Field(min_length=1, max_length=wk.MAX_STEPS)],
+        dry_run: DryRun = False,
+    ) -> dict[str, Any]:
+        return await t.create_running_workout(name, steps, dry_run)
+
+    @register(
+        "schedule_workout",
+        f"Plan a {wk.PREFIX} workout on a day (today to {wk.MAX_DAYS_AHEAD} days ahead); it "
+        f"reaches the watch with its next sync. At most {wk.MAX_PER_WEEK} {wk.PREFIX} workouts "
+        "per calendar week (Mon-Sun). If one with the same name is already planned that day, "
+        "nothing is changed and already_scheduled is true.",
+        _WRITE,
+    )
+    async def schedule_workout(
+        workout_id: WorkoutId,
+        date: Annotated[str, Field(description="Day to run the workout, YYYY-MM-DD.")],
+        dry_run: DryRun = False,
+    ) -> dict[str, Any]:
+        return await t.schedule_workout(workout_id, date, dry_run)
+
+    @register(
+        "delete_workout",
+        f"Delete a {wk.PREFIX} workout from the library, including every day it is planned on. "
+        "Workouts the owner created are refused.",
+        _DELETE,
+    )
+    async def delete_workout(workout_id: WorkoutId, dry_run: DryRun = False) -> dict[str, Any]:
+        return await t.delete_workout(workout_id, dry_run)
+
 
 def build_mcp(
     source: GarminSource,
@@ -263,7 +463,11 @@ def build_mcp(
     today: Callable[[], date] | None = None,
 ) -> FastMCP:
     """Create the FastMCP server. ``today`` (optional) overrides ``settings.today`` in tests."""
-    mcp = FastMCP("garmin-connect", instructions=INSTRUCTIONS, mask_error_details=True)
+    write_enabled = settings.garmin_write_enabled
+    instructions = _INSTRUCTIONS + (
+        _INSTRUCTIONS_WRITE if write_enabled else _INSTRUCTIONS_READ_ONLY
+    )
+    mcp = FastMCP("garmin-connect", instructions=instructions, mask_error_details=True)
     t = _Tools(source, cache, settings, today)
     max_days = settings.max_range_days
     rng = (
@@ -271,9 +475,11 @@ def build_mcp(
         f"{max_days} days; an end_date in the future is clamped to today."
     )
 
-    def register(name: str, description: str) -> Callable[[ToolFn], Any]:
+    def register(
+        name: str, description: str, annotations: dict[str, bool] = _READ_ONLY
+    ) -> Callable[[ToolFn], Any]:
         def deco(fn: ToolFn) -> Any:
-            return mcp.tool(name=name, description=description, annotations=_READ_ONLY)(
+            return mcp.tool(name=name, description=description, annotations=annotations)(
                 _guard(name)(fn)
             )
 
@@ -442,6 +648,23 @@ def build_mcp(
     )
     async def get_profile_and_zones() -> dict[str, Any]:
         return await t.get_profile_and_zones()
+
+    @register(
+        "list_planned_workouts",
+        "Workouts scheduled in the Garmin calendar, by date: schedule_id, workout_id, date, name "
+        "and created_by_claude. Unlike the other tools the range may lie in the future; it "
+        f"defaults to today and the {wk.MAX_DAYS_AHEAD} days after it, at most {max_days} days.",
+    )
+    async def list_planned_workouts(
+        start_date: OptDate = None,
+        end_date: Annotated[
+            str | None, Field(description="Last day (inclusive), YYYY-MM-DD.")
+        ] = None,
+    ) -> dict[str, Any]:
+        return await t.list_planned_workouts(start_date, end_date)
+
+    if write_enabled:
+        _register_write_tools(register, t)
 
     # -- prompts -------------------------------------------------------------------------
     @mcp.prompt(name="weekly_analysis", description="Analyse one training week and give advice.")

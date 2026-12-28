@@ -22,7 +22,12 @@ from garmin_mcp.errors import (
     GarminRateLimitError,
     GarminUnavailableError,
 )
-from garmin_mcp.garmin.source import READ_ONLY_METHODS, GarminSource, LiveGarminSource
+from garmin_mcp.garmin.source import (
+    READ_ONLY_METHODS,
+    WRITE_METHODS,
+    GarminSource,
+    LiveGarminSource,
+)
 
 
 class FakeLibClient:
@@ -87,6 +92,22 @@ async def test_whitelist_rejects_before_touching_client() -> None:
     for name in ("delete_activity", "upload_activity", "login", "__class__"):
         with pytest.raises(PermissionError):
             await source._call(name, "1")
+    # Writes are refused unless write_enabled (default: off).
+    for call in (
+        source.upload_workout({}),
+        source.schedule_workout(1, "2026-12-01"),
+        source.delete_workout(1),
+    ):
+        with pytest.raises(PermissionError):
+            await call
+    for name in WRITE_METHODS:
+        with pytest.raises(PermissionError):
+            await source._call(name, "1")
+    # write_enabled opens exactly WRITE_METHODS, nothing else.
+    enabled = LiveGarminSource(Path("/x"), client_factory=factory, write_enabled=True)
+    for name in ("delete_activity", "upload_activity", "update_workout", "unschedule_workout"):
+        with pytest.raises(PermissionError):
+            await enabled._call(name, "1")
     assert created == []
 
 
@@ -110,6 +131,9 @@ async def test_all_protocol_methods_dispatch() -> None:
         "get_lactate_threshold",
     ):
         await getattr(source, name)()
+    await source.get_workouts()
+    await source.get_workout_by_id(7)
+    await source.get_scheduled_workouts(2026, 12)
     called = {c[0] for c in client.calls}
     assert called == READ_ONLY_METHODS
     by_name = {c[0]: c for c in client.calls}

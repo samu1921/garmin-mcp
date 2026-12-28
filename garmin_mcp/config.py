@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     port: int = 8000
     # Maximum inclusive length (in days) of any date range parameter.
     max_range_days: int = Field(default=90, ge=1, le=366)
+    # Register the tools that create, schedule and delete workouts in Garmin Connect.
+    garmin_write_enabled: bool = False
     # Development/testing: serve FakeGarminSource fixtures instead of Garmin Connect.
     garmin_fake: bool = False
     # Fixture directory for the fake source (defaults to ./tests/fixtures).

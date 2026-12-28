@@ -12,6 +12,7 @@ import asyncio
 import logging
 import random
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -19,6 +20,7 @@ from typing import Any, Protocol, runtime_checkable
 from garminconnect import (
     Garmin,
     GarminConnectAuthenticationError,
+    GarminConnectConnectionError,
     GarminConnectNotFoundError,
     GarminConnectTooManyRequestsError,
 )
@@ -29,12 +31,13 @@ from garmin_mcp.errors import (
     GarminNotFoundError,
     GarminRateLimitError,
     GarminUnavailableError,
+    GarminWriteError,
 )
 from garmin_mcp.garmin.auth import RELOGIN_MESSAGE, check_token_store
 
-# The only garminconnect.Garmin methods the server is ever allowed to invoke.
-# All of them are read-only GET endpoints. Anything else (upload/add/set/delete/...)
-# must never be called. LiveGarminSource enforces this list at call time.
+# The only garminconnect.Garmin methods the server is ever allowed to invoke are the read-only
+# GET endpoints in READ_ONLY_METHODS and, if GARMIN_WRITE_ENABLED is set, WRITE_METHODS.
+# LiveGarminSource enforces both lists at call time.
 READ_ONLY_METHODS: frozenset[str] = frozenset(
     {
         "get_activities_by_date",
@@ -53,13 +56,17 @@ READ_ONLY_METHODS: frozenset[str] = frozenset(
         "get_heart_rate_zones",
         "get_user_profile",
         "get_lactate_threshold",
+        "get_workouts",
+        "get_workout_by_id",
+        "get_scheduled_workouts",
     }
 )
+WRITE_METHODS: frozenset[str] = frozenset({"upload_workout", "schedule_workout", "delete_workout"})
 
 
 @runtime_checkable
 class GarminSource(Protocol):
-    """Async read-only facade over Garmin Connect. Returns raw Garmin JSON."""
+    """Async facade over Garmin Connect. Returns raw Garmin JSON."""
 
     async def get_activities_by_date(
         self, startdate: str, enddate: str, activitytype: str | None = None
@@ -97,6 +104,18 @@ class GarminSource(Protocol):
 
     async def get_lactate_threshold(self) -> dict[str, Any]: ...
 
+    async def get_workouts(self) -> list[dict[str, Any]]: ...
+
+    async def get_workout_by_id(self, workout_id: int) -> dict[str, Any]: ...
+
+    async def get_scheduled_workouts(self, year: int, month: int) -> dict[str, Any]: ...
+
+    async def upload_workout(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def schedule_workout(self, workout_id: int, cdate: str) -> dict[str, Any]: ...
+
+    async def delete_workout(self, workout_id: int) -> None: ...
+
 
 # ---------------------------------------------------------------------------
 # Live implementation
@@ -107,6 +126,29 @@ logger = logging.getLogger(__name__)
 
 def _relogin_error() -> GarminAuthError:
     return GarminAuthError(RELOGIN_MESSAGE)
+
+
+def _invoke_write(method: Callable[..., Any], *args: Any) -> Any:
+    """Call a write method of the lib and classify its HTTP errors.
+
+    Unlike the getters, the lib's write methods raise a plain ``GarminConnectConnectionError``
+    for every HTTP error, including 401 and 429.
+    """
+    try:
+        return method(*args)
+    except GarminConnectNotFoundError:
+        raise
+    except GarminConnectConnectionError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status == 429:
+            raise GarminConnectTooManyRequestsError("429") from None
+        if status == 401:
+            raise GarminConnectAuthenticationError("401") from None
+        if isinstance(status, int) and 400 <= status < 500:
+            raise GarminWriteError(
+                f"Garmin rejected the request (HTTP {status}). Nothing was changed."
+            ) from None
+        raise GarminWriteError() from None
 
 
 class LiveGarminSource:
@@ -120,7 +162,10 @@ class LiveGarminSource:
     refresh token is dead every call raises ``GarminAuthError`` and the next call retries
     the login (e.g. after a new token file was copied to the server).
 
-    Only methods listed in ``READ_ONLY_METHODS`` can be dispatched. Library calls are
+    Only methods listed in ``READ_ONLY_METHODS`` can be dispatched, plus ``WRITE_METHODS`` if
+    ``write_enabled``. Writes run one at a time, at least ``write_interval_s`` apart and at most
+    ``max_writes_per_hour``; only a 429 is retried, because after any other error the write may
+    already have been applied. Library calls are
     synchronous and run in worker threads, limited by a semaphore. HTTP 429 is retried with
     exponential backoff plus jitter, then surfaces as ``GarminRateLimitError``.
 
@@ -141,6 +186,9 @@ class LiveGarminSource:
         auth_cooldown_s: float = 60.0,
         rate_limit_cooldown_s: float = 300.0,
         clock: Callable[[], float] = time.monotonic,
+        write_enabled: bool = False,
+        write_interval_s: float = 2.0,
+        max_writes_per_hour: int = 20,
     ) -> None:
         self._token_dir = Path(token_dir)
         self._max_retries = max(0, max_retries)
@@ -155,6 +203,11 @@ class LiveGarminSource:
         self._blocked_until = 0.0
         self._blocked_error: Callable[[], GarminMCPError] | None = None
         self._backoff_until = 0.0
+        self._write_enabled = write_enabled
+        self._write_interval_s = write_interval_s
+        self._max_writes_per_hour = max_writes_per_hour
+        self._write_lock = asyncio.Lock()
+        self._write_times: deque[float] = deque()
 
     # -- circuit breaker ---------------------------------------------------------
 
@@ -212,8 +265,9 @@ class LiveGarminSource:
     # -- dispatcher ------------------------------------------------------------
 
     async def _call(self, method_name: str, *args: Any, **kwargs: Any) -> Any:
-        if method_name not in READ_ONLY_METHODS:
-            raise PermissionError(f"Garmin method not allowed (read-only whitelist): {method_name}")
+        is_write = method_name in WRITE_METHODS
+        if not (method_name in READ_ONLY_METHODS or (is_write and self._write_enabled)):
+            raise PermissionError(f"Garmin method not allowed (whitelist): {method_name}")
         attempt = 0
         while True:
             self._check_breaker()
@@ -222,6 +276,10 @@ class LiveGarminSource:
             client = await self.ensure_logged_in()
             try:
                 async with self._semaphore:
+                    if is_write:
+                        return await asyncio.to_thread(
+                            _invoke_write, getattr(client, method_name), *args
+                        )
                     return await asyncio.to_thread(getattr(client, method_name), *args, **kwargs)
             except GarminConnectTooManyRequestsError:
                 if attempt >= self._max_retries:
@@ -243,7 +301,24 @@ class LiveGarminSource:
                 raise
             except Exception as exc:  # incl. GarminConnectConnectionError
                 logger.warning("Garmin call %s failed: %s", method_name, type(exc).__name__)
-                raise GarminUnavailableError() from None
+                raise (GarminWriteError() if is_write else GarminUnavailableError()) from None
+
+    async def _write(self, method_name: str, *args: Any) -> Any:
+        async with self._write_lock:
+            now = self._clock()
+            while self._write_times and now - self._write_times[0] >= 3600:
+                self._write_times.popleft()
+            if len(self._write_times) >= self._max_writes_per_hour:
+                raise GarminRateLimitError(
+                    f"Write limit of this server reached ({self._max_writes_per_hour} per hour). "
+                    "Please try again later."
+                )
+            if self._write_times:
+                delay = self._write_times[-1] + self._write_interval_s - now
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            self._write_times.append(self._clock())
+            return await self._call(method_name, *args)
 
     # -- protocol methods --------------------------------------------------------
 
@@ -296,3 +371,24 @@ class LiveGarminSource:
 
     async def get_lactate_threshold(self) -> dict[str, Any]:
         return await self._call("get_lactate_threshold", latest=True)
+
+    async def get_workouts(self) -> list[dict[str, Any]]:
+        """The 100 most recently created workouts of the library (without their steps)."""
+        return await self._call("get_workouts", 0, 100, order_by="CREATED_DATE", order_seq="DESC")
+
+    async def get_workout_by_id(self, workout_id: int) -> dict[str, Any]:
+        return await self._call("get_workout_by_id", workout_id)
+
+    async def get_scheduled_workouts(self, year: int, month: int) -> dict[str, Any]:
+        return await self._call("get_scheduled_workouts", year, month)
+
+    # -- writes (only with write_enabled) -----------------------------------------
+
+    async def upload_workout(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._write("upload_workout", payload)
+
+    async def schedule_workout(self, workout_id: int, cdate: str) -> dict[str, Any]:
+        return await self._write("schedule_workout", workout_id, cdate)
+
+    async def delete_workout(self, workout_id: int) -> None:
+        await self._write("delete_workout", workout_id)
